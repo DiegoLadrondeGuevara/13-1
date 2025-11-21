@@ -1,0 +1,108 @@
+org: diegoladrondeg
+service: taller-eventos-utec
+
+provider:
+  name: aws
+  runtime: python3.12
+  region: us-east-1
+  stage: ${opt:stage, 'dev'}
+
+  iam:
+    role: arn:aws:iam::049376646199:role/LabRole
+
+  environment:
+    SNS_TOPIC_ARN: arn:aws:sns:us-east-1:049376646199:NuevoAlumno
+    STAGE: ${self:provider.stage}
+
+
+functions:
+
+  #########################################
+  # LAMBDA 1 - CREA ALUMNO Y PUBLICA EN SNS
+  #########################################
+  CrearAlumnoYSnS:
+    handler: CrearAlumnoYSnS.lambda_handler
+    events:
+      - http:
+          path: alumno/crear
+          method: post
+          cors: true
+    environment:
+      SNS_TOPIC_ARN: ${self:provider.environment.SNS_TOPIC_ARN}
+
+  #########################################
+  # LAMBDA 2 - CREA ALUMNO CANVAS
+  #########################################
+  CrearAlumnoCanvas:
+    handler: CrearAlumnoCanvas.lambda_handler
+    events:
+      - sns:
+          arn: ${self:provider.environment.SNS_TOPIC_ARN}
+          filterPolicy:
+            tenant_id:
+              - "UTEC"
+
+  #########################################
+  # LAMBDA 3 - NOTIFICA A SEGURIDAD (NUEVA)
+  #########################################
+  NotificarSeguridadUTEC:
+    handler: NotificarSeguridadUTEC.lambda_handler
+    events:
+      - sns:
+          arn: ${self:provider.environment.SNS_TOPIC_ARN}
+          filterPolicy:
+            tenant_id:
+              - "UTEC"
+
+
+# -------------------------------------------------------
+#  RECURSOS AWS: SNS + DynamoDB
+# -------------------------------------------------------
+resources:
+  Resources:
+
+    ###############################
+    # SNS TOPIC
+    ###############################
+    NuevoAlumnoTopic:
+      Type: AWS::SNS::Topic
+      Properties:
+        TopicName: NuevoAlumno
+
+    ###############################
+    # TABLA ALUMNOS
+    ###############################
+    TablaAlumnos:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: t_alumnos-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: tenant_id
+            AttributeType: S
+          - AttributeName: alumno_id
+            AttributeType: S
+        KeySchema:
+          - AttributeName: tenant_id
+            KeyType: HASH
+          - AttributeName: alumno_id
+            KeyType: RANGE
+
+    ###############################
+    # TABLA ALUMNOS CANVAS
+    ###############################
+    TablaAlumnosCanvas:
+      Type: AWS::DynamoDB::Table
+      Properties:
+        TableName: t_alumnos_canvas-${self:provider.stage}
+        BillingMode: PAY_PER_REQUEST
+        AttributeDefinitions:
+          - AttributeName: tenant_id
+            AttributeType: S
+          - AttributeName: alumno_id
+            AttributeType: S
+        KeySchema:
+          - AttributeName: tenant_id
+            KeyType: HASH
+          - AttributeName: alumno_id
+            KeyType: RANGE
